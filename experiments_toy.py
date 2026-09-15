@@ -1,48 +1,12 @@
 from functions import *
 
-def train_per_size(X,y,m,n_classes,train_sizes,epochs,val=True):
-    models = []
-    accuracies = np.zeros(shape=(len(train_sizes),2))
-    X = normalize(X)    
-    for i in range(len(train_sizes)):
-        train_size = train_sizes[i]
-        X_train = X[:train_size]
-        y_train = y[:train_size]
-        X_val = X[train_size:2*train_size]
-        y_val = y[train_size:2*train_size]
-        X_test = X[-500:]
-        y_test = y[-500:]
-        
-        scaler = StandardScaler()
-        X_train = scaler.fit_transform(X_train)
-        X_val = scaler.transform(X_val)
-        X_test = scaler.transform(X_test)
+def sample_losses(X_train, y_train, W1, W2, scale, n_trials):
+    
+    random_mcrs = np.zeros(n_trials)
+    prior_mcrs = np.zeros(n_trials)
+    random_mses = np.zeros(n_trials)
+    prior_mses = np.zeros(n_trials)
 
-        batch_size = 256
-        train_loader = get_loaders(X_train,y_train, batch_size,shuffle=True)
-        val_loader = get_loaders(X_val,y_val,batch_size,shuffle=False)
-        test_loader = get_loaders(X_test,y_test,batch_size,shuffle=False)
-        
-        d = X_train.shape[1]
-
-        model = twolayer(input_size=d, n_hidden=m, n_classes=n_classes, bias=False)
-        if val:
-            run_training(train_loader,val_loader,epochs,model);
-        else:
-            run_training(train_loader,train_loader,epochs,model); #final model chosen without looking at validation error
-
-        models.append(model)
-        
-        W1, W2 = get_weights(model)
-        accuracies[i]  = accuracy(X_train,y_train,W1,W2), accuracy(X_test,y_test,W1,W2)
-        
-    return models, accuracies
-
-
-
-def sample_accuracies(X_train, y_train, W1, W2, scale, n_trials):
-    random_accs = np.zeros(n_trials)
-    prior_accs = np.zeros(n_trials)
     d = X_train.shape[1]
     for t in range(n_trials):
         trial_rng = np.random.default_rng(t)
@@ -53,19 +17,28 @@ def sample_accuracies(X_train, y_train, W1, W2, scale, n_trials):
 
         W1_p = W1 + S1
         W2_p = W2 + S2
+
+        random = predict(X_train,y_train,S1,S2)
+        random_mcr = random['mcr']
+        random_mse = random['mse']
+
+        prior = predict(X_train,y_train,W1_p,W2_p)
+        prior_mcr = prior['mcr']
+        prior_mse = prior['mse']
         
-        random_acc = accuracy(X_train,y_train,S1,S2)
-        prior_acc = accuracy(X_train,y_train,W1_p,W2_p)
+        random_mcrs[t] = random_mcr
+        prior_mcrs[t] = prior_mcr
+        random_mses[t] = random_mse
+        prior_mses[t] = prior_mse
         
-        random_accs[t] = random_acc
-        prior_accs[t] = prior_acc
-    return {'random':random_accs, 'prior':prior_accs}
+    return {'random_mcrs':random_mcrs, 'prior_mcrs':prior_mcrs,
+            'random_mses':random_mses, 'prior_mses':prior_mses}
 
 
-def sample_from_top(X_val,y_val,accs,W1, W2, scale, n_subset,n_picked, rng):
+def sample_from_top(X_val,y_val,mcrs,W1, W2, scale, n_subset,n_picked, rng):
     picked = np.zeros((n_picked, 2))
     
-    top_idx = np.argsort(-accs)[:n_subset]
+    top_idx = np.argsort(-mcrs)[:n_subset]
     picked_idx = rng.choice(top_idx, size=n_picked, replace=False)
     
     for i,idx in enumerate(picked_idx):
@@ -74,9 +47,11 @@ def sample_from_top(X_val,y_val,accs,W1, W2, scale, n_subset,n_picked, rng):
         S2 = scale*trial_rng.normal(loc = 0, scale=1, size=W2.shape)
         W1_p = W1 + S1
         W2_p = W2 + S2
-        val_acc = accuracy(X_val,y_val,W1_p,W2_p)
-        picked[i,:] = accs[idx], val_acc
+        val_mcr = mcruracy(X_val,y_val,W1_p,W2_p)
+        picked[i,:] = mcrs[idx], val_mcr
     return picked
+
+
 
 ############################################################
 ### PLOTTING####### ########################################

@@ -29,43 +29,113 @@ def compute_epsilon(X,y,lam=1e-06):
 
 
 
-def bound_blue(d,m,gam,eps,kappa,delta):
-    R = kappa*np.sqrt(chi2.ppf(1-3*delta/2, d*m))    
-    N = np.floor(R/(3*eps*np.sqrt(d*m)))
-    q = np.exp(-9 * eps**2 / kappa**2)
-    tail = (2*q**((N+1)**2)) / (1-q**(2*N +3))
 
-    exp_constant = np.exp(-(eps+gam)**2 / kappa**2)   
-    vol_term = (1-3*delta/2)
+def bound_orange(d,m,gam,eps,kappa,delta):
+    q = np.exp(-9 * eps**2 / kappa**2)
+
+    exp_constant = np.exp(-(eps+gam/2)**2 / kappa**2)   
     k_term = kappa*2**(3/2)
+    
+    vol_term = (1-3*delta/2)
     constant = ( vol_term * gam**(d*m) ) / ( (k_term)**(d*m) * gamma(d*m/2+1)) 
     result = constant * exp_constant * (1+jtheta(3,0,q))**(d*m)
     return result
 
 
+def bound_blue(d,m,gam,eps,kappa,delta):
+    q = np.exp(-9 * eps**2 / kappa**2)
+    exp_constant = np.exp(-(eps+gam/2)**2 / kappa**2)   
+    k_term = kappa*2**(3/2)
 
-def bound_red(d,m,gam,eps,kappa,delta):
     R = kappa*np.sqrt(chi2.ppf(1-3*delta/2, d*m))    
     N = np.floor(R/(3*eps*np.sqrt(d*m)))
-    q = np.exp(-9 * eps**2 / kappa**2)
     tail = (2*q**((N+1)**2)) / (1-q**(2*N +3))
 
-    exp_constant = np.exp(-(eps+gam)**2 / kappa**2)   
-    k_term = kappa*2**(3/2)
     constant = ( gam**(d*m) ) / ( (k_term)**(d*m) * gamma(d*m/2+1)) 
     result = constant * exp_constant * (jtheta(3,0,q)-tail)**(d*m)
     return result
 
 
-def bound_wrong(d,m,gamma_number,epsilon,kappa, delta):
-    repeated_value = epsilon**2/(2*kappa**2)
-    jacobi_theta = mp.jtheta(3, 0, mp.exp(-9 * repeated_value))
-    result = np.exp(
-        np.log1p(-delta)
-        + (d * m / 2) * np.log(gamma_number)
-        - np.log(kappa)
-        - gammaln(d * m / 2 + 1)
-        - repeated_value
-        + (d * m) * np.log1p(0.5 * float(jacobi_theta) + 1)
+def bound_orange(d, m, gam, eps, kappa, delta):
+    dm = d * m
+
+    # q = exp(-9 eps^2 / kappa^2)
+    log_q = -9 * eps**2 / kappa**2
+    q = np.exp(log_q)
+
+    theta = float(jtheta(3, 0, q))
+
+    log_result = (
+        # log(1 - 3 delta / 2)
+        np.log1p(-3 * delta / 2)
+
+        # log(gam^(dm))
+        + dm * np.log(gam)
+
+        # -log((2^(3/2) kappa)^(dm))
+        - dm * (1.5 * np.log(2) + np.log(kappa))
+
+        # -log Gamma(dm/2 + 1)
+        - gammaln(dm / 2 + 1)
+
+        # exponential factor
+        - (eps + gam / 2)**2 / kappa**2
+
+        # log((1 + theta)^(dm))
+        + dm * np.log1p(theta)
     )
-    return result
+
+    return np.exp(log_result)
+
+
+def bound_blue(d, m, gam, eps, kappa, delta):
+    dm = d * m
+
+    R = kappa * np.sqrt(
+        chi2.ppf(1 - 3 * delta / 2, dm)
+    )
+
+    N = np.floor(
+        R / (3 * eps * np.sqrt(dm))
+    )
+
+    # q = exp(-9 eps^2 / kappa^2)
+    log_q = -9 * eps**2 / kappa**2
+    q = np.exp(log_q)
+
+    theta = float(jtheta(3, 0, q))
+
+    # tail = 2 q^((N+1)^2) / (1 - q^(2N+3))
+    #
+    # -expm1(x) computes 1 - exp(x) accurately when x is near zero.
+    tail = (
+        2 * np.exp((N + 1)**2 * log_q)
+        / (-np.expm1((2 * N + 3) * log_q))
+    )
+
+    theta_minus_tail = theta - tail
+
+    if theta_minus_tail <= 0:
+        raise ValueError(
+            "jtheta(3, 0, q) - tail must be positive "
+            "to evaluate the logarithm."
+        )
+
+    log_result = (
+        # log(gam^(dm))
+        dm * np.log(gam)
+
+        # -log((2^(3/2) kappa)^(dm))
+        - dm * (1.5 * np.log(2) + np.log(kappa))
+
+        # -log Gamma(dm/2 + 1)
+        - gammaln(dm / 2 + 1)
+
+        # exponential factor
+        - (eps + gam / 2)**2 / kappa**2
+
+        # log((theta - tail)^(dm))
+        + dm * np.log(theta_minus_tail)
+    )
+
+    return np.exp(log_result)

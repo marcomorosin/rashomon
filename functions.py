@@ -53,6 +53,7 @@ def mnist_two_classes(class_1,class_2,standardize=False,resized=False):
     X = X[(y==class_1) | (y==class_2)]
     y = y[(y==class_1) | (y==class_2)]
 
+    y[y==class_1]=0
     y[y==class_2]=1
 
     #if standardize:
@@ -100,6 +101,7 @@ def cifar_two_classes(class_1,class_2,standardize=False,resized=False):
     X = X[(y==class_1) | (y==class_2)]
     y = y[(y==class_1) | (y==class_2)]
 
+    y[y==class_1]=0
     y[y==class_2]=1
 
     #if standardize:
@@ -119,8 +121,8 @@ def cifar_two_classes(class_1,class_2,standardize=False,resized=False):
 
 def get_loaders(X,y,batch_size,shuffle):
 
-    X = torch.from_numpy(X).float()   # float tensor for features
-    y = torch.from_numpy(y).long()    # long tensor for class labels
+    X = torch.from_numpy(X).float() 
+    y = torch.from_numpy(y).float()
     
     tensor = torch.utils.data.TensorDataset(X, y)
     loader = torch.utils.data.DataLoader(tensor, batch_size=batch_size, shuffle=shuffle)
@@ -137,29 +139,12 @@ class twolayer(nn.Module):
         self.fc2 = nn.Linear(n_hidden, n_classes, bias=bias)
 
     def forward(self, x):
-        x = x.view(-1, self.input_size)
         x = self.fc1(x)
         x = self.relu(x)
         x = self.fc2(x)
         return x
-
-class onelayer(nn.Module):
-    def __init__(self,input_size,n_classes):
-        self.input_size=input_size
-        
-        super().__init__()
-        self.fc1 = nn.Linear(input_size, n_classes, bias=False)
     
-        nn.init.kaiming_normal_(self.fc1.weight, mode='fan_in', nonlinearity='relu')
-        #nn.init.zeros_(self.fc1.bias)
-
-
-    def forward(self, x):
-        x = x.view(-1, self.input_size)
-        x = self.fc1(x)
-        return x
-    
-def evaluate(model, data_loader, criterion, device):
+def evaluate(model, data_loader, loss_function, device):
     model.eval()
 
     loss_sum = 0.0
@@ -167,18 +152,28 @@ def evaluate(model, data_loader, criterion, device):
     num_samples = 0
 
     with torch.no_grad():
-        for images, labels in data_loader:
-            images = images.to(device)
-            labels = labels.to(device, dtype=torch.long)
+        for x, y in data_loader:
+            x = x.to(device)
+            y = y.to(device)
 
-            logits = model(images)
-            loss = criterion(logits, labels)
+            if loss_function == 'mse':
+                loss_function = nn.MSELoss
+                y = y.float()
+                y_cat = y.argmax(axis=1).long()
+            
+            elif loss_function == 'accuracy':
+                loss_function = nn.CrossEntropyLoss
+                y = y.long()
+                y_cat = y.long()
 
-            batch_size = labels.size(0)
+            logits = model(x)
+            loss = loss_function(logits, y)
+
+            batch_size = y.size(0)
 
             loss_sum += loss.item() * batch_size
             correct += (
-                logits.argmax(dim=1) == labels
+                logits.argmax(dim=1) == y_cat
             ).sum().item()
             num_samples += batch_size
 
@@ -190,11 +185,12 @@ def evaluate(model, data_loader, criterion, device):
 
     return epoch_loss, epoch_acc
 
-def run_training(train_loader,val_loader,epochs,model):
+def run_training(train_loader,val_loader,epochs,model,loss_function=None):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = model.to(device)
-    
-    criterion = nn.CrossEntropyLoss()
+
+    if loss_function is None:
+        loss_function = nn.CrossEntropyLoss
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
     history = {
@@ -211,20 +207,25 @@ def run_training(train_loader,val_loader,epochs,model):
     
     while epoch < epochs and no_improv < 100:
         model.train()
-        for images, labels in train_loader:
-            images, labels = images.to(device), labels.to(device)
+        for x, y in train_loader:
+            x, y = x.to(device), y.to(device)
+
+            if isinstance(loss_function, nn.MSELoss):
+                y = y.float()
+            elif isinstance(loss_function, nn.CrossEntropyLoss):
+                y = y.long()
             
             # Forward pass
-            outputs = model(images)
-            loss = criterion(outputs, labels)
+            outputs = model(x)
+            loss = loss_function(outputs, y)
             
             # Backward and optimize
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
 
-        train_loss, train_acc = evaluate(model, train_loader, criterion, device)        
-        val_loss, val_acc = evaluate(model, val_loader, criterion, device)
+        train_loss, train_acc = evaluate(model, train_loader, loss_function, device)        
+        val_loss, val_acc = evaluate(model, val_loader, loss_function, device)
         history['train_loss'].append(train_loss)
         history['train_acc'].append(train_acc)
         history['val_loss'].append(val_loss)
@@ -255,18 +256,25 @@ def run_training(train_loader,val_loader,epochs,model):
 ############################################################
 ### OTHER FUNCTIONS ########################################
 
-def predict(X,W1,W2):
+def predict(X,y,W1,W2):
     hidden = np.maximum(0, W1 @ X.T)
     out = softmax((W2 @ hidden).T,axis=1)
     preds = out.argmax(axis=1).astype(int)
-    return preds
 
-def accuracy(X,y,W1,W2):
-    preds = predict(X,W1,W2)
-    return np.mean(preds == y)
+    y_onehot = onehot_encoder(y,out.shape[1])
+    mse = np.mean((out-y_onehot)**2)
+
+    mcr = np.mean(preds != y)
+        
+    return {'preds':preds, 'mcr':mcr, 'mse':mse}
                     
 def get_weights(model):
     weights = [layer.weight.detach().numpy() for layer in model.modules()
            if isinstance(layer, nn.Linear)]
     return weights
 
+def onehot_encoder(y,n_classes):
+    Y = np.zeros(shape=(y.shape[0],n_classes),dtype='uint8')
+    for i in range(len(y)):
+        Y[i,y[i]] = 1
+    return Y
