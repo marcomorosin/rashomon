@@ -156,13 +156,13 @@ def evaluate(model, data_loader, loss_function, device):
             x = x.to(device)
             y = y.to(device)
 
-            if loss_function == 'mse':
-                loss_function = nn.MSELoss
+            if isinstance(loss_function, nn.MSELoss):
+                loss_function = nn.MSELoss()
                 y = y.float()
                 y_cat = y.argmax(axis=1).long()
             
-            elif loss_function == 'accuracy':
-                loss_function = nn.CrossEntropyLoss
+            elif isinstance(loss_function, nn.CrossEntropyLoss):
+                loss_function = nn.CrossEntropyLoss()
                 y = y.long()
                 y_cat = y.long()
 
@@ -190,7 +190,7 @@ def run_training(train_loader,val_loader,epochs,model,loss_function=None):
     model = model.to(device)
 
     if loss_function is None:
-        loss_function = nn.CrossEntropyLoss
+        loss_function = nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=0.001)
 
     history = {
