@@ -74,7 +74,7 @@ def cifar_loader(resized = False):
     X = unpickled[b'data'].reshape(-1, 3, 32,32).transpose(0, 2, 3, 1)
     y = np.array(unpickled[b'labels'])
 
-    for i in range(1,6):
+    for i in range(2,6):
         unpickled = unpickle(f'ignore/cifar/data_batch_{i}');
         X = np.concatenate([
             X, unpickled[b'data'].reshape(-1, 3, 32, 32).transpose(0, 2, 3, 1)

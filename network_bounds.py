@@ -7,19 +7,19 @@ import mpmath as mp
 
 
 def compute_H_infty(X):
-  # n is the number of samples, X is the matrix of data with size (n,d)
-  n = X.shape[0]
-  H_infty_matrix = np.zeros((n,n))
-  for i in range(n):
-    for j in range(n):
-      dot_product = np.dot(X[i,:],X[j,:])
-      if dot_product<-1:
-        dot_product=-1
-      if dot_product>1:
-        dot_product=1
-      H_infty_matrix[i,j] = dot_product*(np.pi-np.arccos(dot_product))/(2*np.pi)
-      # here needed to add rounding to the dot product, since arccos is not defined for >1
-  return H_infty_matrix
+    # n is the number of samples, X is the matrix of data with size (n,d)
+    n = X.shape[0]
+    H_infty_matrix = np.zeros((n,n))
+    for i in range(n):
+        for j in range(n):
+            dot_product = np.dot(X[i,:],X[j,:])
+            if dot_product<-1:
+                dot_product=-1
+            if dot_product>1:
+                dot_product=1
+            H_infty_matrix[i,j] = dot_product*(np.pi-np.arccos(dot_product))/(2*np.pi)
+        # here needed to add rounding to the dot product, since arccos is not defined for >1
+    return H_infty_matrix
 
 
 def compute_epsilon(X,y,lam=1e-06):
